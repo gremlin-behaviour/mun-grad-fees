@@ -1,0 +1,2421 @@
+<!doctype html>
+<!--
+  Memorial University Graduate Program Calculator
+  ------------------------------------------------
+  An unofficial, single-file tool that estimates the school fees (tuition, special
+  program fees, and mandatory ancillary fees) for a graduate program at Memorial
+  University of Newfoundland. Not affiliated with or endorsed by Memorial.
+
+  Everything (styles, markup, data, logic) lives in this one file so it can be
+  hosted anywhere (e.g. GitHub Pages) with no build step. The only external
+  request is the Google Fonts stylesheet.
+
+  DATA SOURCES (2026-27 academic year):
+    - Finance: graduate tuition and fees (official fee list; wins any conflict)
+      https://www.mun.ca/finance/graduate-student-tuition-and-fees/
+    - SGS Minimum Expense Form 2026-27 (revised Aug 19, 2026)
+    - Finance: student organization fees (St. John's and Grenfell), recreation,
+      student services and campus renewal fee pages
+    - Internationalization Office: Foreign Health Insurance (Plan A / Plan B)
+
+  UPDATING FOR A NEW YEAR: edit section 1 of the script (PLANS, SEMESTER_FEES,
+  PROGRAMS, START_SEMESTERS) and search for "YEARLY" to find year-dependent rules.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Memorial University Graduate Program Calculator</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&display=swap"
+    />
+    <!-- ===== Styles: theme colours, layout, form controls, tables, toolbar ===== -->
+    <style>
+      /* Colours. light-dark() picks the first value in light mode and the second
+         in dark mode. --brick is the accent used for special fees and totals. */
+      :root {
+        color-scheme: light dark;
+        --bg: light-dark(#e7e4df, #171513);
+        --ink: light-dark(#111, #eeebe6);
+        --panel: light-dark(#fff, #221f1c);
+        --line: light-dark(#d6d1c9, #3a3531);
+        --mute: light-dark(#5a554e, #a7a098);
+        --brick: light-dark(#c8371e, #e8573c);
+        --zebra: light-dark(#f6f4f1, #1c1a18);
+      }
+      :root[data-theme="light"] {
+        color-scheme: light;
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+        min-width: 0;
+      }
+      html,
+      body {
+        margin: 0;
+      }
+      body {
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          16px/1.55 "Schibsted Grotesk",
+          system-ui,
+          sans-serif;
+        overflow-x: clip;
+      }
+      .col {
+        max-width: 820px;
+        margin: 0 auto;
+        padding: clamp(24px, 4vw, 48px) max(4vw, 16px) 56px;
+      }
+      h1 {
+        font-size: clamp(30px, 5vw, 46px);
+        line-height: 1.05;
+        letter-spacing: -0.02em;
+        margin: 0 0 8px;
+        font-weight: 800;
+        text-wrap: balance;
+      }
+      h2 {
+        font-size: 20px;
+        line-height: 1.25;
+        margin: 0 0 12px;
+        display: flex;
+        gap: 10px;
+        align-items: center;
+      }
+      .lede {
+        margin: 0 0 24px;
+        color: var(--mute);
+      }
+      .step {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 20px;
+        margin-top: 14px;
+      }
+      .num {
+        display: inline-grid;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        background: var(--ink);
+        color: var(--bg);
+        font-size: 14px;
+        font-weight: 700;
+        flex: none;
+      }
+      label,
+      .lab {
+        display: block;
+        font-weight: 600;
+        font-size: 15px;
+        margin: 0 0 6px;
+      }
+      select,
+      input[type="number"] {
+        width: 100%;
+        font: inherit;
+        font-size: 16px;
+        padding: 9px 12px;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        background: var(--panel);
+        color: var(--ink);
+        min-height: 44px;
+      }
+      select:focus,
+      input:focus-visible,
+      button:focus-visible,
+      summary:focus-visible {
+        outline: 2px solid var(--brick);
+        outline-offset: 2px;
+      }
+      .seg {
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: minmax(0, 1fr);
+        border: 1px solid var(--ink);
+        border-radius: 4px;
+        overflow: hidden;
+        max-width: 420px;
+      }
+      .seg button {
+        font: inherit;
+        font-size: 16px;
+        border: 0;
+        border-right: 1px solid var(--ink);
+        background: var(--panel);
+        color: var(--ink);
+        min-height: 46px;
+        cursor: pointer;
+        padding: 6px 10px;
+      }
+      .seg button:last-child {
+        border-right: 0;
+      }
+      .seg button:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
+      .seg button[aria-pressed="true"] {
+        background: var(--ink);
+        color: var(--bg);
+        font-weight: 700;
+      }
+      .radios {
+        display: grid;
+        gap: 8px;
+      }
+      .radios label {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        padding: 10px 14px;
+        min-height: 48px;
+        font-weight: 500;
+        cursor: pointer;
+        margin: 0;
+      }
+      .radios input {
+        width: 20px;
+        height: 20px;
+        accent-color: var(--brick);
+        flex: none;
+        margin: 0;
+      }
+      .radios label:has(input:checked) {
+        border-color: var(--ink);
+        box-shadow: inset 0 0 0 1px var(--ink);
+        font-weight: 700;
+      }
+      .radios small {
+        display: block;
+        font-weight: 400;
+        color: var(--mute);
+        font-size: 14px;
+        line-height: 1.45;
+        margin-top: 2px;
+      }
+      .radios .opt {
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        padding: 10px 14px;
+      }
+      .radios .opt > label {
+        border: 0 !important;
+        box-shadow: none !important;
+        padding: 0;
+        min-height: 28px;
+      }
+      .radios .opt:has(input[name="cit"]:checked) {
+        border-color: var(--ink);
+        box-shadow: inset 0 0 0 1px var(--ink);
+      }
+      .nlsub {
+        margin: 12px 0 4px 32px;
+        padding-left: 14px;
+        border-left: 2px solid var(--line);
+      }
+      .nlsub .lab {
+        font-weight: 600;
+        margin-bottom: 8px;
+      }
+      .nlsub .radios {
+        grid-template-columns: minmax(0, 1fr);
+        max-width: 320px;
+      }
+      .nlsub .radios label {
+        min-height: 44px;
+        padding: 8px 12px;
+      }
+      .radios label:has(input:disabled) {
+        cursor: not-allowed;
+        border-style: dashed;
+      }
+      .radios label:has(input:disabled) input,
+      .radios label:has(input:disabled) .ttl,
+      .radios label:has(input:disabled) small,
+      .radios label:has(input:disabled) .price {
+        opacity: 0.45;
+      }
+      .disc {
+        color: var(--brick);
+        margin-right: 6px;
+      }
+      .ftonly {
+        display: block;
+        margin: 4px 0 2px;
+        font-size: 15px;
+        font-weight: 700;
+        color: var(--brick);
+      }
+      .pnote {
+        font-weight: 400;
+        color: var(--mute);
+      }
+      .radios .det {
+        font-weight: 400;
+        font-size: 14px;
+      }
+      .radios .price {
+        display: block;
+        margin-top: 6px;
+        font-size: 15px;
+        font-weight: 700;
+        color: var(--ink);
+      }
+      .radios label {
+        align-items: flex-start;
+      }
+      .radios label input {
+        margin-top: 3px;
+      }
+      .f {
+        margin-top: 14px;
+      }
+      .hint {
+        font-size: 13px;
+        color: var(--mute);
+        margin: 6px 0 0;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        font-variant-numeric: tabular-nums;
+      }
+      th,
+      td {
+        padding: 8px 8px;
+        border-bottom: 1px solid var(--line);
+        text-align: right;
+        font-size: 15px;
+      }
+      th:first-child,
+      td:first-child {
+        text-align: left;
+      }
+      thead th {
+        font-size: 13px;
+        color: var(--mute);
+        font-weight: 600;
+        border-bottom: 2px solid var(--ink);
+        white-space: nowrap;
+      }
+      td.amt {
+        white-space: nowrap;
+      }
+      td.src {
+        white-space: nowrap;
+        font-size: 13px;
+      }
+      td small {
+        display: block;
+        color: var(--mute);
+        font-size: 13px;
+        line-height: 1.35;
+      }
+      tr.sf td {
+        color: var(--brick);
+        font-weight: 600;
+      }
+      tr.sf td small {
+        font-weight: 400;
+      }
+      tr.sf td.src {
+        font-weight: 400;
+      }
+      tfoot td {
+        font-weight: 800;
+        border-top: 2px solid var(--ink);
+        border-bottom: 0;
+        font-size: 17px;
+      }
+      #first-semester-table tfoot td {
+        color: var(--brick);
+      }
+      .scroll {
+        overflow-x: auto;
+      }
+      .sumt {
+        max-width: 420px;
+      }
+      .sumt td {
+        font-size: 16px;
+      }
+      .sumt tfoot td {
+        font-size: 18px;
+        color: var(--brick);
+      }
+      details {
+        margin-top: 16px;
+        border-top: 1px solid var(--line);
+        padding-top: 10px;
+      }
+      summary {
+        cursor: pointer;
+        font-weight: 700;
+        min-height: 44px;
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        list-style: none;
+        border: 1px solid var(--ink);
+        border-radius: 4px;
+        padding: 8px 16px;
+        background: var(--panel);
+        font-size: 15px;
+      }
+      summary::-webkit-details-marker {
+        display: none;
+      }
+      summary::before {
+        content: "+";
+        font-size: 18px;
+        font-weight: 800;
+        line-height: 1;
+        width: 12px;
+        text-align: center;
+      }
+      details[open] > summary::before {
+        content: "\2212";
+      }
+      summary:hover {
+        background: var(--zebra);
+      }
+      details[open] > summary {
+        margin-bottom: 10px;
+      }
+      .sheet th,
+      .sheet td {
+        white-space: nowrap;
+        font-size: 14px;
+        padding: 7px 9px;
+        border-right: 1px solid var(--line);
+      }
+      .sheet th:last-child,
+      .sheet td:last-child {
+        border-right: 0;
+      }
+      .sheet tbody th {
+        text-align: left;
+        font-weight: 500;
+        position: sticky;
+        left: 0;
+        background: var(--panel);
+        white-space: normal;
+        min-width: 11em;
+      }
+      .sheet thead th small {
+        display: block;
+        font-weight: 400;
+      }
+      .sheet tfoot th {
+        text-align: left;
+        position: sticky;
+        left: 0;
+        background: var(--panel);
+      }
+      a {
+        color: var(--brick);
+      }
+      .foot {
+        font-size: 14px;
+        color: var(--mute);
+        margin-top: 28px;
+      }
+      .foot ul {
+        padding-left: 20px;
+        margin: 6px 0;
+      }
+      .btns {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 14px;
+      }
+      .btns button {
+        font: inherit;
+        font-size: 15px;
+        min-height: 44px;
+        padding: 8px 16px;
+        border: 1px solid var(--ink);
+        background: transparent;
+        color: var(--ink);
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      /* Fixed toolbar in the top-right corner: light/dark toggle, Start Over, Undo */
+      .tools {
+        position: fixed;
+        top: 12px;
+        right: max(12px, env(safe-area-inset-right, 0px));
+        display: flex;
+        gap: 8px;
+        z-index: 20;
+      }
+      .tools button {
+        font: inherit;
+        font-size: 15px;
+        font-weight: 600;
+        min-height: 44px;
+        padding: 6px 14px;
+        border: 1px solid var(--ink);
+        background: var(--panel);
+        color: var(--ink);
+        border-radius: 4px;
+        cursor: pointer;
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        box-shadow: 0 2px 0 var(--line);
+      }
+      .tools button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      .tools svg {
+        width: 16px;
+        height: 16px;
+        flex: none;
+      }
+      .step {
+        scroll-margin-top: 72px;
+      }
+      .nextrow {
+        display: flex;
+        justify-content: flex-end;
+        margin-top: 18px;
+      }
+      .next {
+        font: inherit;
+        font-size: 16px;
+        font-weight: 700;
+        min-height: 46px;
+        padding: 8px 20px;
+        border: 0;
+        border-radius: 4px;
+        background: var(--brick);
+        color: #fff;
+        cursor: pointer;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .next svg {
+        width: 16px;
+        height: 16px;
+      }
+      .next:disabled {
+        background: var(--line);
+        color: var(--mute);
+        cursor: default;
+      }
+      .col {
+        padding-top: max(clamp(24px, 4vw, 48px), 68px);
+        padding-bottom: 45vh;
+      }
+      @media (max-width: 600px) {
+        th,
+        td {
+          padding: 7px 5px;
+          font-size: 14px;
+        }
+        td.src {
+          font-size: 12px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- ================================================================
+         TOOLBAR (fixed to the top-right corner)
+         ================================================================ -->
+    <nav class="tools" aria-label="Page tools">
+      <button type="button" id="theme-toggle" aria-label="Switch light or dark mode">
+        <svg viewBox="0 0 16 16" aria-hidden="true" id="theme-icon"></svg>
+        <span id="theme-label">Dark</span>
+      </button>
+
+      <button type="button" id="start-over">
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M3 8a5 5 0 1 0 1.5-3.6M3 2.5v2.5h2.5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+        Start Over
+      </button>
+
+      <button type="button" id="undo" disabled>
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M5 6H10a3.5 3.5 0 0 1 0 7H6M5 6l3-3M5 6l3 3"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+        Undo
+      </button>
+    </nav>
+
+    <!-- ================================================================
+         MAIN COLUMN
+         Steps 2 onward start hidden. Each "Next" button reveals the next step.
+         The script fills in everything that depends on the user's answers.
+         ================================================================ -->
+    <main class="col">
+      <h1>Memorial University Graduate Program Calculator</h1>
+      <p class="lede">
+        The full school-fee cost of graduate programs at Memorial University.<br />
+        <em>Unofficial; not affiliated with or endorsed by Memorial University.</em>
+      </p>
+
+      <!-- STEP 1: Master's or Ph.D. -->
+      <section class="step" id="step-level">
+        <h2><span class="num">1</span>Level of Study</h2>
+        <div class="seg" role="group" aria-label="Degree" id="level-buttons">
+          <button type="button" data-value="M">Master's</button>
+          <button type="button" data-value="P">Ph.D.</button>
+        </div>
+        <div class="nextrow">
+          <button type="button" class="next" id="next-level" disabled>
+            Next
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3.5 8.5 8 13l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          </button>
+        </div>
+      </section>
+
+      <!-- STEP 2: Program, route (only shown when a program has both thesis and
+           course-based options) and study load (full-time or part-time) -->
+      <section class="step" id="step-program" hidden>
+        <h2><span class="num">2</span>Program</h2>
+        <select id="program-select" aria-label="Program"></select>
+        <p class="hint" id="program-note"></p>
+
+        <div class="f" id="route-row">
+          <span class="lab">Route</span>
+          <div class="seg" role="group" aria-label="Route" id="route-buttons">
+            <button type="button" data-value="thesis">Thesis</button>
+            <button type="button" data-value="course">Course-based</button>
+          </div>
+        </div>
+
+        <div class="f" id="load-row">
+          <span class="lab">Study load</span>
+          <div class="seg" role="group" aria-label="Study load" id="load-buttons">
+            <button type="button" data-value="full-time">Full-Time Student</button>
+            <button type="button" data-value="part-time">Part-Time Student</button>
+          </div>
+          <p class="hint" id="load-hint"></p>
+        </div>
+
+        <div class="nextrow">
+          <button type="button" class="next" id="next-program" disabled>
+            Next
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3.5 8.5 8 13l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          </button>
+        </div>
+      </section>
+
+      <!-- STEP 3: Start semester. This sets the dates shown, and decides whether
+           the campus renewal fee applies and which recreation fee year is used.
+           The option values are positions in START_SEMESTERS in the script. -->
+      <section class="step" id="step-start" hidden>
+        <h2><span class="num">3</span>Start Semester</h2>
+        <select id="start-select" aria-label="Start semester" style="max-width: 260px">
+          <option value="" disabled selected>Choose a semester</option>
+          <option value="0">Fall 2026</option>
+          <option value="1">Winter 2027</option>
+          <option value="2">Spring 2027</option>
+          <option value="3">Fall 2027</option>
+          <option value="4">Winter 2028</option>
+        </select>
+        <div class="nextrow">
+          <button type="button" class="next" id="next-start" disabled>
+            Next
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3.5 8.5 8 13l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          </button>
+        </div>
+      </section>
+
+      <!-- STEP 4: Residency. Canadian students are then asked whether they are
+           NL residents. The answer picks the tuition column (NL / Canadian / international). -->
+      <section class="step" id="step-residency" hidden>
+        <h2><span class="num">4</span>Residency</h2>
+        <div class="radios" role="radiogroup" aria-label="Citizenship">
+          <div class="opt">
+            <label>
+              <input type="radio" name="citizenship" value="canadian" />
+              <span>Canadian Resident<small>Canadian citizen or permanent resident</small></span>
+            </label>
+
+            <div id="nl-question" class="nlsub" hidden>
+              <p class="lab" id="nl-question-label">
+                Are you a resident of Newfoundland and Labrador?
+                <span class="det">(<a href="https://www.mun.ca/finance/tuition-fees-and-charges/appeals/appeal-of-nl-resident-status/general-information/">criteria</a>)</span>
+              </p>
+              <div class="radios" role="radiogroup" aria-labelledby="nl-question-label">
+                <label><input type="radio" name="nl-resident" value="yes" /><span>Yes</span></label>
+                <label><input type="radio" name="nl-resident" value="no" /><span>No</span></label>
+              </div>
+            </div>
+          </div>
+
+          <label>
+            <input type="radio" name="citizenship" value="international" />
+            <span>International<small>Studying on a study permit</small></span>
+          </label>
+        </div>
+        <div class="nextrow">
+          <button type="button" class="next" id="next-residency" disabled>
+            Next
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3.5 8.5 8 13l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          </button>
+        </div>
+      </section>
+
+      <!-- STEP 5: Health insurance. The choices are filled in by the script,
+           because they depend on residency and study load. -->
+      <section class="step" id="step-health" hidden>
+        <h2><span class="num">5</span>Health Insurance</h2>
+        <div class="radios" role="radiogroup" aria-label="Health insurance" id="health-options"></div>
+        <div class="nextrow">
+          <button type="button" class="next" id="next-health" disabled>
+            Next
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3.5 8.5 8 13l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          </button>
+        </div>
+      </section>
+
+      <!-- STEP 6: Dental insurance (choices filled in by the script) -->
+      <section class="step" id="step-dental" hidden>
+        <h2><span class="num">6</span>Dental Insurance</h2>
+        <div class="radios" role="radiogroup" aria-label="Dental insurance" id="dental-options"></div>
+        <div class="nextrow">
+          <button type="button" class="next" id="next-dental" disabled>
+            See my costs
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3.5 8.5 8 13l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          </button>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           RESULTS (all shown together after step 6)
+           ================================================================ -->
+
+      <!-- First semester: every fee for the start semester, with source links and footnotes -->
+      <section class="step" id="step-first-semester" hidden>
+        <h2>First Semester School Fees (Estimated)</h2>
+        <div class="scroll"><table id="first-semester-table"></table></div>
+        <p class="hint" id="first-semester-notes"></p>
+      </section>
+
+      <!-- Full program: totals by category, plus an expandable semester-by-semester table -->
+      <section class="step" id="step-full-program" hidden>
+        <h2>Full Program School Fees (Estimated)</h2>
+        <div id="full-program-summary"></div>
+        <p class="hint" id="full-program-notes"></p>
+        <details>
+          <summary>Click to see semester-by-semester breakdown of costs</summary>
+          <div class="scroll"><table class="sheet" id="semester-table"></table></div>
+          <div class="btns"><button type="button" id="copy-button">Copy as spreadsheet</button></div>
+          <p class="hint" id="copy-status" aria-live="polite"></p>
+        </details>
+      </section>
+
+      <!-- Disclaimer 1: the full program fee is owed even if you finish early -->
+      <section class="step" id="step-finish-early" hidden>
+        <h2><span class="disc">Disclaimer 1:</span> Finishing your program early</h2>
+        <p id="finish-early-text" style="margin: 0"></p>
+      </section>
+
+      <!-- Disclaimer 2: continuance fee plus school fees for each extra semester -->
+      <section class="step" id="step-finish-late" hidden>
+        <h2><span class="disc">Disclaimer 2:</span> Finishing your program late</h2>
+        <p id="finish-late-text" style="margin: 0 0 12px"></p>
+        <table class="sumt" id="extra-term-summary"></table>
+        <details>
+          <summary>Click to see the cost breakdown of an extra semester</summary>
+          <div class="scroll"><table id="extra-term-table"></table></div>
+        </details>
+      </section>
+
+      <!-- Disclaimer 3: why future fees may differ (fixed text) -->
+      <section class="step" id="step-fees-change" hidden>
+        <h2><span class="disc">Disclaimer 3:</span> Fees change</h2>
+        <p style="margin: 0 0 8px">
+          Rates for 2027-28 and later are not published yet. Later semesters may cost more than
+          shown.
+        </p>
+        <ul style="margin: 0 0 8px; padding-left: 20px">
+          <li>
+            Tuition for 2026-27 is frozen by the province. The freeze is not guaranteed in the
+            future. This freeze does not prevent increases of special program fees.
+          </li>
+          <li>
+            The recreation fee is adjusted for inflation every September. The calculator assumes 2%
+            a year.
+          </li>
+          <li>
+            The campus renewal fee is paused until August 2027 and is assumed to return after that.
+          </li>
+          <li>
+            Health, dental and international health plan rates are set each year and can change.
+          </li>
+        </ul>
+        <p style="margin: 0">
+          Check the linked sources for current amounts. This calculator is updated every other
+          semester.
+        </p>
+      </section>
+
+      <!-- FOOTER: sources, exclusions and the unofficial disclaimer -->
+      <div class="foot">
+        <p><b>Sources.</b> Every amount comes from Memorial's own pages:</p>
+        <ul>
+          <li>
+            <a href="https://www.mun.ca/finance/graduate-student-tuition-and-fees/">Finance: graduate student tuition and fees</a>
+            (base tuition, payment plans, continuance fees)
+          </li>
+          <li>
+            <a href="https://www.mun.ca/sgs/media/production/memorial/academic/school-of-graduate-studies/school-of-graduate-studies/media-library/MinimumExpense.pdf">School of Graduate Studies Minimum Expense Form, 2026-27</a>
+            (special fees, per-semester fees)
+          </li>
+          <li>
+            <a href="https://www.mun.ca/finance/tuition-fees-and-charges/tuition-related-fees/student-organization-fees/student-organization-fees-st-johns-campus/">Finance: student organization fees, St. John's campus</a>
+            (GSU, CFS, health, dental)
+          </li>
+          <li>
+            <a href="https://www.mun.ca/international/students-and-alumni/health-insurance/">Internationalization Office: Foreign Health Insurance</a>
+            (Plan A and Plan B)
+          </li>
+        </ul>
+        <p>Graduate internships and internship program fees are not included.</p>
+        <p>
+          Memorial's Minimum Expense Form and Finance's fee page disagree on a few amounts (Plan D
+          programs, some continuance fees, M.Ed. part-time special fees). This calculator follows
+          Finance's page, which Memorial lists as the official fee list.
+        </p>
+        <p>
+          Unofficial estimate. Not affiliated with or endorsed by Memorial University. Fees approved
+          by the Board of Regents take precedence. St. John's campus fees shown. Funding,
+          scholarships and assistantships aren't subtracted.
+        </p>
+      </div>
+    </main>
+    <script>
+      /* ==================================================================
+         HOW THIS SCRIPT IS ORGANISED
+
+           1. FEE DATA ......... every dollar amount, payment plan and program
+           2. INSURANCE CHOICES  the radio options shown in steps 5 and 6
+           3. HELPERS .......... formatting money, finding page elements
+           4. THE USER'S ANSWERS the "state" object and undo history
+           5. FEE CALCULATION .. turns the answers into semester-by-semester costs
+           6. DRAWING THE PAGE . shows/hides steps and fills in the results
+           7. BUTTONS & INPUTS . what happens when the user clicks or chooses
+           8. LIGHT / DARK MODE
+
+         The calculator never stores or sends anything except the light/dark
+         choice, which is remembered in the browser.
+         ================================================================== */
+
+      /* ==================================================================
+         1. FEE DATA
+         All amounts are 2026-27 rates. Lines marked "YEARLY" need checking
+         every September when Memorial publishes new fees.
+         ================================================================== */
+
+      /* Residency decides which tuition column applies. Fee lists below are
+         always written in this order: [NL resident, other Canadian, international]. */
+      const NL_RESIDENT = 0;
+      const CANADIAN = 1;
+      const INTERNATIONAL = 2;
+
+      /* Payment plans for base tuition (from Finance's graduate fees page).
+           perSemester ...... tuition charged each semester [NL, Canadian, international]
+           semesters ........ how many semesters the program fee is spread over
+           continuance ...... fee for each semester AFTER that [NL, Canadian, international]
+           name ............. how the plan is described on the page */
+      const MASTERS_CONTINUANCE = [466, 606, 788];
+      const PHD_CONTINUANCE = [868, 1129, 1466];
+      const COURSE_BASED_CONTINUANCE = [606, 606, 788]; // Plan D and the course-based rate
+
+      const PLANS = {
+        // Full-time master's
+        A: {
+          perSemester: [953, 1239, 1611],
+          semesters: 6,
+          continuance: MASTERS_CONTINUANCE,
+          name: "Plan A",
+        },
+        // Part-time master's (Plan A and Plan C students who study part-time pay this)
+        B: {
+          perSemester: [635, 826, 1074],
+          semesters: 9,
+          continuance: MASTERS_CONTINUANCE,
+          name: "Plan B (part-time)",
+        },
+        // One-year master's (full-time only)
+        C: {
+          perSemester: [1313, 1707, 2218],
+          semesters: 3,
+          continuance: MASTERS_CONTINUANCE,
+          name: "Plan C (one-year)",
+        },
+        // Only the Master of Artificial Intelligence and M.A.Sc. Software Engineering
+        D: {
+          perSemester: [1858.5, 1858.5, 2416.5],
+          semesters: 4,
+          continuance: COURSE_BASED_CONTINUANCE,
+          name: "Plan D",
+        },
+        // "Course-based" rate for course-based programs (students starting Fall 2022 or later)
+        COURSE_BASED: {
+          perSemester: [2000, 2000, 2600],
+          semesters: 6,
+          continuance: COURSE_BASED_CONTINUANCE,
+          name: "course-based rate",
+        },
+        COURSE_BASED_PART_TIME: {
+          perSemester: [1334, 1334, 1734],
+          semesters: 9,
+          continuance: COURSE_BASED_CONTINUANCE,
+          name: "course-based rate, part-time",
+        },
+        // M.Sc. in Medicine (Applied Health Services Research), thesis stream
+        MEDICINE: {
+          perSemester: [2000, 2000, 2000],
+          semesters: 6,
+          continuance: MASTERS_CONTINUANCE,
+          name: "M.Sc. Medicine (AHSR) rate",
+        },
+        // All Ph.D. programs (the same full-time or part-time)
+        PHD: {
+          perSemester: [888, 1154, 1499],
+          semesters: 12,
+          continuance: PHD_CONTINUANCE,
+          name: "doctoral fee",
+        },
+      };
+
+      /* Ph.D. costs are shown for 4 years (12 semesters). */
+      const PHD_YEARS = 4;
+
+      /* Mandatory fees charged every semester (YEARLY).
+         These keys are also used for the rows of the results tables. */
+      const SEMESTER_FEES = {
+        gsu: 31.97, // Graduate Students' Union
+        cfs: 11.5, // Canadian Federation of Students (not charged in spring)
+        services: 50, // Student services fee
+        recreation: 73.98, // Recreation fee, St. John's campus (2026-27)
+        renewal: 167, // Campus renewal fee (paused 2026-27, not charged on continuance)
+        health: 188.33, // GSU drug and health plan ($565 a year, billed in all 3 semesters)
+        dental: 123, // GSU dental plan ($369 a year, billed in all 3 semesters)
+        planA: 273.75, // Foreign Health Plan A (international students)
+        planB: 104.6, // Foreign Health Plan B (international students with MCP)
+      };
+      const GRENFELL_RECREATION_FEE = 63.6; // Grenfell Campus recreation fee (2026-27)
+      const RECREATION_YEARLY_INCREASE = 1.02; // our estimate: +2% a year after 2026-27
+
+      /* Every line that can appear in the results, in the order it is shown.
+         label = row name; note = small grey text under it; source = [link text, URL]. */
+      const SOURCE_URLS = {
+        finance: "https://www.mun.ca/finance/graduate-student-tuition-and-fees/",
+        expenseForm:
+          "https://www.mun.ca/sgs/media/production/memorial/academic/school-of-graduate-studies/school-of-graduate-studies/media-library/MinimumExpense.pdf",
+        organizations:
+          "https://www.mun.ca/finance/tuition-fees-and-charges/tuition-related-fees/student-organization-fees/student-organization-fees-st-johns-campus/",
+        services:
+          "https://mun.ca/finance/tuition-fees-and-charges/tuition-related-fees/student-services-fee/",
+        recreation:
+          "https://www.mun.ca/finance/tuition-fees-and-charges/tuition-related-fees/recreation-fees/",
+        renewal:
+          "https://www.mun.ca/finance/tuition-fees-and-charges/tuition-related-fees/campus-renewal-fee/",
+        foreignHealth: "https://www.mun.ca/international/students-and-alumni/health-insurance/",
+      };
+
+      const FEE_LINES = {
+        tuition: {
+          label: "Base tuition",
+          source: ["Finance", SOURCE_URLS.finance],
+        },
+        continuance: {
+          label: "Continuance fee",
+          source: ["Finance", SOURCE_URLS.finance],
+        },
+        specialFee: {
+          label: "Special program fee",
+          source: ["SGS", SOURCE_URLS.expenseForm],
+        },
+        health: {
+          label: "GSU drug and health insurance",
+          note: "$565 a year, billed by semester",
+          source: ["Finance", SOURCE_URLS.organizations],
+        },
+        planA: {
+          label: "Foreign Health Plan A",
+          source: ["Intl Office", SOURCE_URLS.foreignHealth],
+        },
+        planB: {
+          label: "Foreign Health Plan B",
+          source: ["Intl Office", SOURCE_URLS.foreignHealth],
+        },
+        dental: {
+          label: "GSU dental insurance",
+          note: "$369 a year, billed by semester",
+          source: ["Finance", SOURCE_URLS.organizations],
+        },
+        renewal: {
+          label: "Campus renewal fee",
+          note: "Paused 2026-27; assumed back from Fall 2027",
+          source: ["Finance", SOURCE_URLS.renewal],
+        },
+        recreation: {
+          label: "Recreation fee",
+          note: "Adjusted according to the CPI on Sept 1 of each year.<br>Current rate shown; we assume a 2% yearly increase for future years.",
+          source: ["Finance", SOURCE_URLS.recreation],
+        },
+        services: {
+          label: "Student services fee",
+          source: ["Finance", SOURCE_URLS.services],
+        },
+        gsu: {
+          label: "Graduate Students' Union fee",
+          source: ["Finance", SOURCE_URLS.organizations],
+        },
+        cfs: {
+          label: "Canadian Federation of Students (provincial + federal)",
+          note: "Not charged in spring semesters",
+          source: ["Finance", SOURCE_URLS.organizations],
+        },
+      };
+      const ALL_FEE_KEYS = Object.keys(FEE_LINES);
+      /* The per-semester fees, in the order they're listed under tuition and special fees */
+      const OTHER_FEE_KEYS = ["health", "planA", "planB", "dental", "renewal", "recreation", "services", "gsu", "cfs"];
+
+      /* Footnotes for amounts that are our estimates rather than published rates */
+      const RENEWAL_FOOTNOTE =
+        "The campus renewal fee is paused from September 2026 to August 2027. Memorial hasn't said when it resumes; we assume it returns in Fall 2027 at $167 a semester.";
+      const RECREATION_FOOTNOTE =
+        "The recreation fee is adjusted according to the Consumer Price Index (CPI) on September 1 of each year. Memorial hasn't published rates past 2026-27, so we estimate later years with a 2% yearly increase.";
+      const RATES_FOOTNOTE = "All other fees use 2026-27 rates, which are subject to change.";
+
+      /* ------------------------------------------------------------------
+         PROGRAMS
+
+         Each program has a level ("M" master's or "P" Ph.D.), a name, and one
+         or two routes: "thesis" and/or "course" (course-based). When a program
+         has both, the user sees a Route toggle.
+
+         A route says:
+           plan ............. which payment plan above applies (full-time)
+           typicalSemesters . how long the program normally takes
+           specialFee ....... optional extra program fee, from the SGS form:
+               canadian / international ... total for the whole program
+               splitOver ...... number of semesters it is split evenly over,
+                                or "plan" to use the payment plan's length
+               canadianSchedule / internationalSchedule ... exact payments,
+                                when they aren't an even split
+               partTimePerSemester ... amount per semester for part-time students
+               nonRefundable .. adds "non-refundable" to the description
+
+         campus: "grenfell" uses Grenfell's recreation fee and opt-out deadline;
+                 "online" adds a note that online students may not pay recreation.
+         ------------------------------------------------------------------ */
+
+      /* Shortcuts for routes that repeat a lot */
+      const noSpecialFee = (plan, typicalSemesters) => ({ plan, typicalSemesters });
+
+      /* Engineering M.A.Sc. programs: Plan A, 4 semesters, special fee paid in 2 instalments */
+      const engineering = (canadian, international, canadianSchedule, internationalSchedule) => ({
+        plan: "A",
+        typicalSemesters: 4,
+        specialFee: { canadian, international, canadianSchedule, internationalSchedule, nonRefundable: true },
+      });
+      const engineeringSmall = () => engineering(11602, 16282, [7761, 3841], [10569, 5713]);
+
+      /* Master of Arts programs that offer both routes */
+      const thesisOrOneYear = () => ({ thesis: noSpecialFee("A", 6), course: noSpecialFee("C", 3) });
+
+      const PROGRAMS = [
+        // ---------------- Master's ----------------
+        {
+          level: "M",
+          name: "Master of Artificial Intelligence",
+          routes: {
+            course: {
+              plan: "D",
+              typicalSemesters: 4,
+              specialFee: { canadian: 15302, international: 20282, splitOver: 4, nonRefundable: true },
+            },
+          },
+        },
+        {
+          level: "M",
+          name: "Master of Applied Science (Computer Engineering)",
+          routes: { course: engineering(15302, 20282, [9981, 5321], [12969, 7313]) },
+        },
+        {
+          level: "M",
+          name: "Master of Applied Science (Energy Systems Engineering)",
+          routes: { course: engineeringSmall() },
+        },
+        {
+          level: "M",
+          name: "Master of Applied Science (Environmental Systems Engineering and Management)",
+          routes: { course: engineeringSmall() },
+        },
+        {
+          level: "M",
+          name: "Master of Applied Science (Oil and Gas Engineering)",
+          routes: { course: engineeringSmall() },
+        },
+        {
+          level: "M",
+          name: "Master of Applied Science (Safety and Risk Engineering)",
+          routes: { course: engineeringSmall() },
+        },
+        {
+          level: "M",
+          name: "Master of Applied Science (Software Engineering)",
+          routes: {
+            course: {
+              plan: "D",
+              typicalSemesters: 4,
+              specialFee: { canadian: 15302, international: 20282, splitOver: 4, nonRefundable: true },
+            },
+          },
+        },
+        {
+          level: "M",
+          name: "Master of Applied Science (Sustainable Infrastructure Engineering)",
+          routes: {
+            course: {
+              plan: "A",
+              typicalSemesters: 4,
+              specialFee: { canadian: 11602, international: 16282, splitOver: 4, nonRefundable: true },
+            },
+          },
+        },
+        {
+          level: "M",
+          name: "Master of Applied Literary Arts",
+          routes: { course: noSpecialFee("C", 3) },
+          campus: "grenfell",
+        },
+        {
+          level: "M",
+          name: "Master of Applied Ocean Technology",
+          routes: { course: noSpecialFee("COURSE_BASED", 6) },
+        },
+        {
+          level: "M",
+          name: "Master of Applied Statistics",
+          routes: { course: noSpecialFee("C", 3) },
+        },
+        { level: "M", name: "Master of Arts (Anthropology)", routes: thesisOrOneYear() },
+        { level: "M", name: "Master of Arts (Economics)", routes: thesisOrOneYear() },
+        { level: "M", name: "Master of Arts (English)", routes: thesisOrOneYear() },
+        {
+          level: "M",
+          name: "Master of Arts (Environmental Policy)",
+          routes: thesisOrOneYear(),
+          campus: "grenfell",
+        },
+        { level: "M", name: "Master of Arts (History)", routes: thesisOrOneYear() },
+        { level: "M", name: "Master of Arts (Philosophy)", routes: thesisOrOneYear() },
+        { level: "M", name: "Master of Arts (Political Science)", routes: thesisOrOneYear() },
+        { level: "M", name: "Master of Arts (Sociology)", routes: thesisOrOneYear() },
+        {
+          level: "M",
+          name: "Master of Arts (other disciplines)",
+          routes: { thesis: noSpecialFee("A", 6) },
+        },
+        {
+          level: "M",
+          name: "Master of Business Administration",
+          routes: {
+            course: {
+              plan: "A",
+              typicalSemesters: 6,
+              specialFee: { canadian: 12000, international: 24000, splitOver: 6 },
+            },
+          },
+        },
+        {
+          level: "M",
+          name: "Master of Data Science",
+          routes: {
+            course: {
+              plan: "C",
+              typicalSemesters: 3,
+              specialFee: {
+                canadian: 15302,
+                international: 20282,
+                canadianSchedule: [5100.66, 5100.67, 5100.67],
+                internationalSchedule: [6760.66, 6760.67, 6760.67],
+                nonRefundable: true,
+              },
+            },
+          },
+        },
+        {
+          level: "M",
+          name: "Master of Education (Counselling Psychology)",
+          routes: {
+            course: {
+              plan: "A",
+              typicalSemesters: 6,
+              specialFee: { canadian: 10500, international: 10500, splitOver: "plan", partTimePerSemester: 1167 },
+            },
+          },
+        },
+        {
+          level: "M",
+          name: "Master of Education (Educational Technology)",
+          routes: {
+            course: {
+              plan: "A",
+              typicalSemesters: 6,
+              specialFee: { canadian: 7500, international: 7500, splitOver: "plan", partTimePerSemester: 833 },
+            },
+          },
+        },
+        {
+          level: "M",
+          name: "Master of Education (Inclusive and Special Education)",
+          routes: {
+            course: {
+              plan: "A",
+              typicalSemesters: 6,
+              specialFee: { canadian: 9500, international: 9500, splitOver: "plan", partTimePerSemester: 1056 },
+            },
+          },
+        },
+        {
+          level: "M",
+          name: "Master of Education (Reading Development and Instruction)",
+          routes: {
+            course: {
+              plan: "A",
+              typicalSemesters: 6,
+              specialFee: { canadian: 8000, international: 8000, splitOver: "plan", partTimePerSemester: 899 },
+            },
+          },
+        },
+        {
+          level: "M",
+          name: "Master of Education (other specializations)",
+          routes: { course: noSpecialFee("COURSE_BASED", 6) },
+        },
+        {
+          level: "M",
+          name: "Master of Employment Relations",
+          routes: {
+            course: {
+              plan: "A",
+              typicalSemesters: 6,
+              specialFee: { canadian: 10000, international: 10000, splitOver: 6 },
+            },
+          },
+        },
+        {
+          level: "M",
+          name: "Master of Engineering (thesis)",
+          routes: { thesis: noSpecialFee("A", 6) },
+        },
+        {
+          level: "M",
+          name: "Master of Environmental Science",
+          routes: { course: noSpecialFee("C", 3) },
+        },
+        {
+          level: "M",
+          name: "Master of Fine Arts (Visual Arts)",
+          routes: {
+            course: {
+              plan: "A",
+              typicalSemesters: 6,
+              specialFee: { canadian: 1500, international: 1500, splitOver: 1 }, // all in semester 1
+            },
+          },
+          campus: "grenfell",
+        },
+        {
+          level: "M",
+          name: "Master of Human Kinetics and Recreation",
+          routes: { course: noSpecialFee("COURSE_BASED", 6) },
+        },
+        {
+          level: "M",
+          name: "Master of Management",
+          routes: {
+            course: {
+              plan: "A",
+              typicalSemesters: 6,
+              specialFee: { canadian: 10000, international: 10000, splitOver: 6 },
+            },
+          },
+          campus: "online",
+        },
+        {
+          level: "M",
+          name: "Master of Maritime Management",
+          routes: { course: noSpecialFee("COURSE_BASED", 6) },
+        },
+        {
+          level: "M",
+          name: "Master of Occupational Health and Safety",
+          routes: {
+            course: {
+              plan: "C",
+              typicalSemesters: 3,
+              specialFee: {
+                canadian: 10000,
+                international: 10000,
+                canadianSchedule: [5000, 5000],
+                internationalSchedule: [5000, 5000],
+                nonRefundable: true,
+              },
+            },
+          },
+        },
+        {
+          level: "M",
+          name: "Master of Public Health (Population and Public Health)",
+          routes: {
+            course: {
+              plan: "C",
+              typicalSemesters: 3,
+              specialFee: {
+                canadian: 1460,
+                international: 1460,
+                canadianSchedule: [730, 730],
+                internationalSchedule: [730, 730],
+              },
+            },
+          },
+        },
+        {
+          level: "M",
+          name: "Master of Science (Applied Geomatics)",
+          routes: { course: noSpecialFee("C", 3) },
+          campus: "grenfell",
+        },
+        {
+          level: "M",
+          name: "Master of Science (Boreal Ecosystems and Agricultural Sciences)",
+          routes: { thesis: noSpecialFee("A", 6) },
+          campus: "grenfell",
+        },
+        {
+          level: "M",
+          name: "Master of Science (Computer Science)",
+          routes: { thesis: noSpecialFee("A", 6), course: noSpecialFee("COURSE_BASED", 6) },
+        },
+        {
+          level: "M",
+          name: "Master of Science (Management)",
+          routes: {
+            thesis: {
+              plan: "A",
+              typicalSemesters: 6,
+              specialFee: { canadian: 5250, international: 10250, splitOver: 6 },
+            },
+          },
+        },
+        {
+          level: "M",
+          name: "Master of Science in Medicine (Applied Health Services Research)",
+          routes: {
+            thesis: {
+              plan: "MEDICINE",
+              typicalSemesters: 6,
+              specialFee: { canadian: 6282, international: 6282, splitOver: 6 },
+            },
+            course: {
+              plan: "C",
+              typicalSemesters: 3,
+              specialFee: {
+                canadian: 10061,
+                international: 10061,
+                canadianSchedule: [3353.67, 3353.67, 3353.66],
+                internationalSchedule: [3353.67, 3353.67, 3353.66],
+              },
+            },
+          },
+        },
+        { level: "M", name: "Master of Science (Mathematics)", routes: thesisOrOneYear() },
+        {
+          level: "M",
+          name: "Master of Science (other disciplines)",
+          routes: { thesis: noSpecialFee("A", 6) },
+        },
+        {
+          level: "M",
+          name: "Master of Science in Nursing",
+          routes: { course: noSpecialFee("COURSE_BASED", 6) },
+        },
+        {
+          level: "M",
+          name: "Master of Social Work",
+          routes: { course: noSpecialFee("COURSE_BASED", 6) },
+        },
+        {
+          level: "M",
+          name: "Master of Technology Management",
+          routes: { course: noSpecialFee("COURSE_BASED", 6) },
+        },
+
+        // ---------------- Ph.D. ----------------
+        {
+          level: "P",
+          name: "Ph.D. in Management",
+          routes: {
+            thesis: {
+              plan: "PHD",
+              typicalSemesters: 12,
+              specialFee: { canadian: 12000, international: 12000, splitOver: "plan" },
+            },
+          },
+        },
+        {
+          level: "P",
+          name: "Ph.D. in Boreal Ecosystems and Agricultural Sciences",
+          routes: { thesis: noSpecialFee("PHD", 12) },
+          campus: "grenfell",
+        },
+        {
+          level: "P",
+          name: "Ph.D. in Transdisciplinary Sustainability",
+          routes: { thesis: noSpecialFee("PHD", 12) },
+          campus: "grenfell",
+        },
+        {
+          level: "P",
+          name: "Ph.D. (other)",
+          routes: { thesis: noSpecialFee("PHD", 12) },
+        },
+      ];
+
+      /* Start semester choices. Must match the options in <select id="start-select">. */
+      const START_SEMESTERS = [
+        { season: "Fall", year: 2026 },
+        { season: "Winter", year: 2027 },
+        { season: "Spring", year: 2027 },
+        { season: "Fall", year: 2027 },
+        { season: "Winter", year: 2028 },
+      ];
+
+      /* ==================================================================
+         2. INSURANCE CHOICES (steps 5 and 6)
+         Each choice: value (saved in the state), title, description, price,
+         optional priceNote (shown in lighter text), optional detailsUrl.
+         ================================================================== */
+      const GSU_BROCHURE =
+        "https://drive.google.com/file/d/12Zjr9gVj9UeHtK3uoqdMRPpqOFVsg3xW/view?usp=drive_link";
+      const GSU_OPT_OUT_TEXT =
+        'You will need to provide proof to opt out.<br>Opt-outs are due three weeks after classes start (<a href="https://www.gsumun.ca/health-dental">opt out</a>)';
+      const PART_TIME_NOT_ENROLLED = {
+        value: "none",
+        title: "Not enrolled (part-time student)",
+        description:
+          'The GSU plan automatically covers full-time students only.<br>Part-time students may be able to opt in through the GSU (<a href="https://www.gsumun.ca/health-dental">details</a>).',
+      };
+
+      const HEALTH_CHOICES = {
+        canadianFullTime: [
+          {
+            value: "gsu",
+            title: "GSU drug and health plan",
+            description: "Automatic enrollment",
+            price: "$188.33 a semester",
+            detailsUrl: GSU_BROCHURE,
+          },
+          {
+            value: "opt-out",
+            title: "I have my own extended health care plan",
+            description: GSU_OPT_OUT_TEXT,
+          },
+        ],
+        canadianPartTime: [
+          PART_TIME_NOT_ENROLLED,
+          {
+            value: "gsu",
+            title: "Opt in to the GSU drug and health plan",
+            description: "If the GSU allows part-time students to join.",
+            price: "$188.33 a semester",
+          },
+        ],
+        international: [
+          {
+            value: "planA",
+            title: "Foreign Health Plan A (GuardMe)",
+            description:
+              "Automatic enrollment.<br>Basic health needs. Emergency services.<br>Does not cover contraceptives. Emergency prescriptions only (60-day supply).",
+            price: "$273.75 a semester",
+            detailsUrl: "https://sites.guard.me/mun/department/current-students/gm-enhanced@memorial",
+          },
+          {
+            value: "planB",
+            fullTimeOnly: true,
+            title:
+              'MCP + GSU health plan <span class="det">(<a href="' +
+              GSU_BROCHURE +
+              '">details</a>)</span> + Foreign Health Plan B <span class="det">(<a href="https://www.mun.ca/international/students-and-alumni/health-insurance/">details</a>)</span>',
+            description:
+              'Must obtain MCP first (<a href="https://www.gov.nl.ca/hcs/mcp/#international-students">apply</a>).<br>MCP covers doctors, hospitals and emergency care.<br>GSU plan provides extended coverage (prescriptions, therapists, medical devices, etc).<br>Plan B covers emergencies, repatriation and any lapses in MCP.',
+            price: "$292.93 a semester",
+            priceNote: "($188.33 GSU health + $104.60 Plan B)",
+          },
+        ],
+      };
+
+      const DENTAL_CHOICES = {
+        fullTime: [
+          {
+            value: "gsu",
+            title: "GSU dental plan",
+            description: "Automatic enrollment",
+            price: "$123 a semester",
+            detailsUrl: GSU_BROCHURE,
+          },
+          {
+            value: "opt-out",
+            title: "I have my own dental plan",
+            description: GSU_OPT_OUT_TEXT,
+          },
+        ],
+        partTime: [
+          PART_TIME_NOT_ENROLLED,
+          {
+            value: "gsu",
+            title: "Opt in to the GSU dental plan",
+            description: "If the GSU allows part-time students to join.",
+            price: "$123 a semester",
+          },
+        ],
+      };
+
+      /* ==================================================================
+         3. HELPERS
+         ================================================================== */
+      const byId = (id) => document.getElementById(id);
+
+      const show = (id, visible) => {
+        byId(id).hidden = !visible;
+      };
+
+      /* Makes text safe to put inside HTML */
+      const escapeHtml = (text) =>
+        String(text).replace(
+          /[&<>"']/g,
+          (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch],
+        );
+
+      const centsFormat = new Intl.NumberFormat("en-CA", {
+        style: "currency",
+        currency: "CAD",
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
+      const dollarsFormat = new Intl.NumberFormat("en-CA", {
+        style: "currency",
+        currency: "CAD",
+        maximumFractionDigits: 0,
+      });
+      /* money(1234.5) -> "$1,234.50"   wholeDollars(1234.5) -> "$1,235" */
+      const money = (amount) => centsFormat.format(amount);
+      const wholeDollars = (amount) => dollarsFormat.format(Math.round(amount));
+
+      const sumOf = (numbers) => numbers.reduce((total, n) => total + n, 0);
+      const sumValues = (object) => sumOf(Object.values(object));
+
+      const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+
+      /* ==================================================================
+         4. THE USER'S ANSWERS ("state")
+         Everything the page shows is drawn from this one object.
+         ================================================================== */
+      const EMPTY_STATE = {
+        step: 1, // how many steps the user has unlocked with the Next buttons
+        level: null, // "M" or "P"
+        programIndex: null, // position in PROGRAMS
+        route: "course", // "thesis" or "course"
+        semesters: 4, // number of semesters to cost (master's)
+        partTime: false,
+        startIndex: null, // position in START_SEMESTERS
+        citizenship: null, // "canadian" or "international"
+        nlResident: null, // "yes" or "no" (Canadians only)
+        residency: null, // NL_RESIDENT, CANADIAN or INTERNATIONAL, worked out from the two above
+        health: null, // value of the chosen health choice
+        dental: null, // value of the chosen dental choice
+      };
+      const copyOf = (object) => JSON.parse(JSON.stringify(object));
+      let state = copyOf(EMPTY_STATE);
+
+      /* Undo history: copies of earlier states, newest last */
+      const undoHistory = [];
+      const MAX_UNDO = 60;
+
+      function saveForUndo() {
+        undoHistory.push(copyOf(state));
+        if (undoHistory.length > MAX_UNDO) undoHistory.shift();
+      }
+
+      /* Every user action goes through here: remember the old state, change it, redraw. */
+      function change(makeChange) {
+        saveForUndo();
+        makeChange();
+        render();
+      }
+
+      /* ==================================================================
+         5. FEE CALCULATION
+         ================================================================== */
+      const currentProgram = () => PROGRAMS[state.programIndex];
+      const isGrenfell = () =>
+        state.programIndex !== null && currentProgram() && currentProgram().campus === "grenfell";
+
+      /* Which route is in use: the chosen one if the program has it, otherwise
+         course-based if available, otherwise thesis. */
+      function currentRouteName(program) {
+        if (program.routes[state.route]) return state.route;
+        return program.routes.course ? "course" : "thesis";
+      }
+      const currentRoute = (program) => program.routes[currentRouteName(program)];
+
+      /* Part-time students pay Plan B instead of Plan A or C, and the part-time
+         course-based rate instead of the full-time one. */
+      function planNameFor(route) {
+        if (state.partTime && (route.plan === "A" || route.plan === "C")) return "B";
+        if (state.partTime && route.plan === "COURSE_BASED") return "COURSE_BASED_PART_TIME";
+        return route.plan;
+      }
+
+      /* Plans that have a part-time version (others are full-time only) */
+      const PLANS_ALLOWING_PART_TIME = ["A", "C", "COURSE_BASED", "PHD"];
+
+      /* How many semesters to cost */
+      const semesterCount = () => (state.level === "P" ? PHD_YEARS * 3 : state.semesters);
+
+      /* Lists the semesters from the chosen start, e.g. Fall 2027, Winter 2028, ...
+         Each semester has:
+           season ........ "Fall", "Winter" or "Spring"
+           label ......... e.g. "Fall 2027"
+           academicYear .. the year the academic year began (Winter 2028 -> 2027)
+           renewalFee .... whether the campus renewal fee applies (YEARLY: it is
+                           paused from Sept 2026 to Aug 2027; we assume it returns after) */
+      function semestersFromStart(count) {
+        const start = START_SEMESTERS[state.startIndex === null ? 3 : state.startIndex];
+        let season = start.season;
+        let year = start.year;
+        const list = [];
+        for (let i = 0; i < count; i++) {
+          list.push({
+            season,
+            label: season + " " + year,
+            academicYear: season === "Fall" ? year : year - 1,
+            renewalFee: season === "Fall" ? year >= 2027 : year >= 2028,
+          });
+          if (season === "Fall") {
+            season = "Winter";
+            year++;
+          } else if (season === "Winter") {
+            season = "Spring";
+          } else {
+            season = "Fall";
+          }
+        }
+        return list;
+      }
+
+      /* Recreation fee for an academic year. Memorial adjusts it every September;
+         for years it hasn't published we add 2% a year (rounded to the cent). */
+      function recreationFeeFor(academicYear) {
+        const base = isGrenfell() ? GRENFELL_RECREATION_FEE : SEMESTER_FEES.recreation;
+        const yearsAhead = Math.max(0, academicYear - 2026);
+        return Math.round(base * Math.pow(RECREATION_YEARLY_INCREASE, yearsAhead) * 100) / 100;
+      }
+
+      /* The mandatory fees for one semester, based on the user's insurance choices.
+         season: "Fall" | "Winter" | "Spring". Returns { gsu, cfs, services, ... }. */
+      function semesterFees(season, residency, chargeRenewal, academicYear) {
+        const international = residency === INTERNATIONAL;
+        const health = state.health;
+        const hasGsuHealth = (!international && health === "gsu") || (international && health === "planB");
+        return {
+          gsu: SEMESTER_FEES.gsu,
+          cfs: season === "Spring" ? 0 : SEMESTER_FEES.cfs,
+          services: SEMESTER_FEES.services,
+          recreation: recreationFeeFor(academicYear),
+          renewal: chargeRenewal ? SEMESTER_FEES.renewal : 0,
+          health: hasGsuHealth ? SEMESTER_FEES.health : 0,
+          dental: state.dental === "gsu" ? SEMESTER_FEES.dental : 0,
+          planA: international && health === "planA" ? SEMESTER_FEES.planA : 0,
+          planB: international && health === "planB" ? SEMESTER_FEES.planB : 0,
+        };
+      }
+
+      /* The special program fee payments, one number per semester (may be empty). */
+      function specialFeePayments(route, plan, international, programTotal) {
+        const fee = route.specialFee;
+        if (!fee) return [];
+        if (state.partTime && fee.partTimePerSemester) {
+          return Array(9).fill(fee.partTimePerSemester);
+        }
+        const schedule = international ? fee.internationalSchedule : fee.canadianSchedule;
+        if (schedule) return schedule;
+        if (programTotal > 0) {
+          const parts = fee.splitOver === "plan" ? plan.semesters : fee.splitOver;
+          return Array(parts).fill(programTotal / parts);
+        }
+        return [];
+      }
+
+      /* Works out every semester's fees for the current answers.
+
+         Rules:
+         - Tuition is charged for the plan's number of semesters. If you finish
+           sooner, the unpaid balance is added to your last semester.
+         - After the plan's semesters, you pay a continuance fee instead of
+           tuition, and no campus renewal fee.
+         - Special fees follow the program's schedule. Unpaid payments are also
+           added to your last semester if you finish sooner.
+
+         semestersOverride: cost a different number of semesters than the usual one. */
+      function calculate(semestersOverride) {
+        const program = currentProgram();
+        const route = currentRoute(program);
+        const plan = PLANS[planNameFor(route)];
+        const residency = state.residency;
+        const international = residency === INTERNATIONAL;
+        const count = semestersOverride || semesterCount();
+
+        const tuitionPerSemester = plan.perSemester[residency];
+        const continuanceFee = plan.continuance[residency];
+        const specialFeeTotal = route.specialFee
+          ? international
+            ? route.specialFee.international
+            : route.specialFee.canadian
+          : 0;
+        const payments = specialFeePayments(route, plan, international, specialFeeTotal);
+
+        const semesters = semestersFromStart(count).map((semester, i) => {
+          const isLast = i === count - 1;
+          const fees = {
+            semester,
+            tuition: 0,
+            continuance: 0,
+            specialFee: 0,
+            ...semesterFees(semester.season, residency, semester.renewalFee, semester.academicYear),
+          };
+
+          if (i < plan.semesters) {
+            fees.tuition = tuitionPerSemester;
+          } else {
+            fees.continuance = continuanceFee;
+            fees.renewal = 0;
+          }
+          if (isLast && count < plan.semesters) {
+            fees.tuition += tuitionPerSemester * (plan.semesters - count);
+          }
+
+          if (i < payments.length) fees.specialFee = payments[i];
+          if (isLast && count < payments.length) {
+            fees.specialFee += sumOf(payments.slice(count));
+          }
+
+          fees.total = sumOf(ALL_FEE_KEYS.map((key) => fees[key]));
+          return fees;
+        });
+
+        const totals = {};
+        for (const key of ALL_FEE_KEYS) totals[key] = sumOf(semesters.map((s) => s[key]));
+
+        return {
+          program,
+          plan,
+          count,
+          tuitionPerSemester,
+          continuanceFee,
+          specialFeeTotal,
+          specialFeePaymentCount: payments.length,
+          semesters,
+          totals,
+          grandTotal: sumOf(semesters.map((s) => s.total)),
+        };
+      }
+
+      /* ==================================================================
+         6. DRAWING THE PAGE
+         render() redraws everything from the state, then hides the steps
+         the user hasn't reached yet.
+         ================================================================== */
+      const STEP_IDS = ["step-program", "step-start", "step-residency", "step-health", "step-dental"];
+      const RESULT_IDS = [
+        "step-first-semester",
+        "step-full-program",
+        "step-finish-early",
+        "step-finish-late",
+        "step-fees-change",
+      ];
+
+      function render() {
+        drawPage();
+        hideLockedSteps();
+        byId("undo").disabled = undoHistory.length === 0;
+      }
+
+      function drawPage() {
+        /* Step 1: level */
+        markPressed("#level-buttons button", state.level);
+        show("step-program", !!state.level);
+        if (!state.level) {
+          [...STEP_IDS.slice(1), ...RESULT_IDS].forEach((id) => show(id, false));
+          return;
+        }
+
+        /* Step 2: program list for the chosen level */
+        byId("program-select").innerHTML =
+          '<option value="" disabled>Choose a program</option>' +
+          PROGRAMS.map((program, index) =>
+            program.level === state.level
+              ? '<option value="' + index + '">' + escapeHtml(program.name) + "</option>"
+              : "",
+          ).join("");
+
+        if (state.programIndex === null || currentProgram().level !== state.level) {
+          state.programIndex = null;
+          byId("program-select").selectedIndex = 0;
+          ["route-row", "load-row", ...STEP_IDS.slice(1), ...RESULT_IDS].forEach((id) => show(id, false));
+          return;
+        }
+
+        const program = currentProgram();
+        const route = currentRoute(program);
+        byId("program-select").value = String(state.programIndex);
+        byId("program-note").textContent =
+          program.campus === "grenfell"
+            ? "Grenfell Campus program: Grenfell's recreation fee and opt-out deadline are used."
+            : program.campus === "online"
+              ? "Online program: St. John's campus fees are used. Online students may not be charged the recreation fee."
+              : "";
+
+        // Route toggle, only for programs with both a thesis and a course-based route
+        show("route-row", !!(program.routes.thesis && program.routes.course));
+        markPressed("#route-buttons button", currentRouteName(program));
+
+        // Study load: some plans only have full-time fees
+        const partTimeAllowed = PLANS_ALLOWING_PART_TIME.includes(route.plan);
+        if (!partTimeAllowed) state.partTime = false;
+        show("load-row", true);
+        document.querySelectorAll("#load-buttons button").forEach((button) => {
+          const isPartTimeButton = button.dataset.value === "part-time";
+          button.setAttribute("aria-pressed", String(isPartTimeButton === state.partTime));
+          button.disabled = isPartTimeButton && !partTimeAllowed;
+        });
+        byId("load-hint").textContent = !partTimeAllowed
+          ? "This program's fees only have a full-time schedule."
+          : state.level === "P"
+            ? "Ph.D. fees are the same full-time or part-time."
+            : "";
+
+        /* Step 3: start semester */
+        show("step-start", true);
+        if (state.startIndex === null) byId("start-select").selectedIndex = 0;
+        else byId("start-select").value = String(state.startIndex);
+
+        /* Step 4: residency */
+        show("step-residency", true);
+        document
+          .querySelectorAll("input[name=citizenship]")
+          .forEach((input) => (input.checked = input.value === state.citizenship));
+        document
+          .querySelectorAll("input[name=nl-resident]")
+          .forEach((input) => (input.checked = input.value === state.nlResident));
+        show("nl-question", state.citizenship === "canadian");
+
+        /* Steps 5 and 6: insurance */
+        const hasResidency = state.residency !== null;
+        show("step-health", hasResidency);
+        show("step-dental", hasResidency && !!state.health);
+        if (hasResidency) drawInsuranceChoices();
+
+        /* Results */
+        const ready = hasResidency && !!state.health && !!state.dental;
+        RESULT_IDS.forEach((id) => show(id, ready));
+        if (!ready) return;
+
+        const result = calculate();
+        drawFirstSemester(result);
+        drawFullProgram(result);
+        drawFinishEarly(result);
+        drawFinishLate(result);
+      }
+
+      /* Sets aria-pressed on a group of toggle buttons */
+      function markPressed(selector, value) {
+        document
+          .querySelectorAll(selector)
+          .forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.value === value)));
+      }
+
+      /* Fills in steps 5 and 6. Part-time students get different defaults:
+         international part-time students can only have Plan A, and the GSU
+         plans don't cover part-time students unless they opt in. */
+      function drawInsuranceChoices() {
+        const international = state.residency === INTERNATIONAL;
+        const partTime = state.partTime;
+
+        if (international && partTime) state.health = "planA";
+        if (!international && partTime && state.health !== "gsu") state.health = "none";
+        if (!international && !partTime && state.health === "none") state.health = null;
+        if (partTime && state.dental !== "gsu") state.dental = "none";
+        if (!partTime && state.dental === "none") state.dental = null;
+
+        const healthChoices = international
+          ? HEALTH_CHOICES.international
+          : partTime
+            ? HEALTH_CHOICES.canadianPartTime
+            : HEALTH_CHOICES.canadianFullTime;
+        byId("health-options").innerHTML = healthChoices
+          .map((choice) =>
+            choiceHtml("health", choice, state.health === choice.value, choice.fullTimeOnly && partTime),
+          )
+          .join("");
+
+        const dentalChoices = partTime ? DENTAL_CHOICES.partTime : DENTAL_CHOICES.fullTime;
+        byId("dental-options").innerHTML = dentalChoices
+          .map((choice) => choiceHtml("dental", choice, state.dental === choice.value, false))
+          .join("");
+      }
+
+      /* One radio-button card: title, (details) link, description, price */
+      function choiceHtml(groupName, choice, checked, disabled) {
+        let description = choice.description;
+        if (isGrenfell()) {
+          description = description.replace(
+            "three weeks after classes start",
+            "two weeks after the first day of lectures",
+          );
+        }
+        const details = choice.detailsUrl
+          ? ' <span class="det">(<a href="' + choice.detailsUrl + '">details</a>)</span>'
+          : "";
+        const priceNote = choice.priceNote ? '<span class="pnote"> ' + choice.priceNote + "</span>" : "";
+        const price = choice.price ? '<b class="price">' + choice.price + priceNote + "</b>" : "";
+        const fullTimeOnly = disabled ? '<span class="ftonly">For full-time students only</span>' : "";
+
+        return (
+          '<label><input type="radio" name="' + groupName + '" value="' + choice.value + '"' +
+          (checked ? " checked" : "") +
+          (disabled ? " disabled" : "") +
+          ">" +
+          '<span><span class="ttl">' + choice.title + details + "</span>" +
+          fullTimeOnly +
+          "<small>" + description + "</small>" +
+          price +
+          "</span></label>"
+        );
+      }
+
+      const sourceCell = (key) => {
+        const [text, url] = FEE_LINES[key].source;
+        return '<td class="src"><a href="' + url + '">' + text + "</a></td>";
+      };
+
+      /* Numbered footnotes, e.g. "[1] The campus renewal fee is ..." */
+      const footnotesHtml = (notes) =>
+        notes.map((note, i) => "[" + (i + 1) + "] " + escapeHtml(note)).join("<br>") +
+        (notes.length ? "<br>" : "") +
+        RATES_FOOTNOTE;
+
+      /* --- First Semester School Fees ---------------------------------- */
+      function drawFirstSemester(result) {
+        const first = result.semesters[0];
+        const footnotes = [];
+        const footnoteMark = (text) => {
+          footnotes.push(text);
+          return "[" + footnotes.length + "]";
+        };
+
+        // One table row. Rows with a zero amount are left out.
+        // explanation replaces the fee's usual grey note.
+        const row = (key, amount, explanation) => {
+          if (!amount) return "";
+          const line = FEE_LINES[key];
+          const small = explanation
+            ? "<small>" + escapeHtml(explanation) + "</small>"
+            : line.note
+              ? "<small>" + line.note + "</small>"
+              : "";
+          return (
+            '<tr class="' + (key === "specialFee" ? "sf" : "") + '">' +
+            "<td>" + line.label + small + "</td>" +
+            '<td class="amt">' + money(amount) + "</td>" +
+            sourceCell(key) +
+            "</tr>"
+          );
+        };
+
+        let rows = row(
+          "tuition",
+          first.tuition,
+          capitalize(result.plan.name) +
+            ": " + money(result.tuitionPerSemester) +
+            " a semester for " + result.plan.semesters + " semesters",
+        );
+
+        const specialFee = currentRoute(result.program).specialFee;
+        rows += row(
+          "specialFee",
+          first.specialFee,
+          (result.specialFeePaymentCount > 1 ? "Payment 1 of " + result.specialFeePaymentCount + ". " : "") +
+            "Program total " + wholeDollars(result.specialFeeTotal) +
+            (specialFee && specialFee.nonRefundable ? ", non-refundable" : ""),
+        );
+
+        const recreationIsEstimate = first.semester.academicYear > 2026;
+        for (const key of OTHER_FEE_KEYS) {
+          let explanation;
+          if (key === "renewal" && first.renewal) {
+            explanation = "Estimated " + footnoteMark(RENEWAL_FOOTNOTE);
+          }
+          if (key === "recreation") {
+            explanation = (recreationIsEstimate ? "Estimated " : "Current rate ") + footnoteMark(RECREATION_FOOTNOTE);
+          }
+          rows += row(key, first[key], explanation);
+        }
+
+        const isEstimate = !!first.renewal || recreationIsEstimate;
+        const label = first.semester.label;
+        byId("first-semester-table").innerHTML =
+          "<thead><tr><th>" + label + "</th><th>Amount</th><th>Source</th></tr></thead>" +
+          "<tbody>" + rows + "</tbody>" +
+          "<tfoot><tr><td>" + label + (isEstimate ? " estimated" : "") + " total</td>" +
+          '<td class="amt">' + money(first.total) + "</td><td></td></tr></tfoot>";
+        byId("first-semester-notes").innerHTML = footnotesHtml(footnotes);
+      }
+
+      /* --- Full Program School Fees ------------------------------------ */
+      function drawFullProgram(result) {
+        const { totals, semesters, count } = result;
+        const tuition = totals.tuition + totals.continuance;
+        const otherFees = result.grandTotal - totals.tuition - totals.continuance - totals.specialFee;
+
+        byId("full-program-summary").innerHTML =
+          '<p style="margin:0 0 10px">For the ' + count + " semesters" +
+          (state.level === "P" ? " (" + count / 3 + " years)" : "") +
+          " from " + semesters[0].semester.label +
+          " to " + semesters[count - 1].semester.label + ", inclusive.</p>" +
+          '<table class="sumt"><tbody>' +
+          "<tr><td>Tuition</td><td>" + money(tuition) + "</td></tr>" +
+          (totals.specialFee ? "<tr><td>Special fees</td><td>" + money(totals.specialFee) + "</td></tr>" : "") +
+          "<tr><td>Other fees</td><td>" + money(otherFees) + "</td></tr>" +
+          "</tbody><tfoot><tr><td>Total (estimated)</td><td>" + money(result.grandTotal) + "</td></tr></tfoot>" +
+          "</table>";
+
+        const footnotes = [];
+        if (totals.renewal > 0) footnotes.push(RENEWAL_FOOTNOTE);
+        if (semesters.some((s) => s.semester.academicYear > 2026)) footnotes.push(RECREATION_FOOTNOTE);
+        byId("full-program-notes").innerHTML = footnotesHtml(footnotes);
+
+        // Semester-by-semester table: one row per fee that is charged at least once
+        const usedKeys = ALL_FEE_KEYS.filter((key) => totals[key] > 0);
+        const headerCells = semesters
+          .map((s, i) => "<th>" + s.semester.label + "<small>Semester " + (i + 1) + "</small></th>")
+          .join("");
+        const bodyRows = usedKeys
+          .map(
+            (key) =>
+              "<tr><th>" + FEE_LINES[key].label + "</th>" +
+              semesters.map((s) => "<td>" + (s[key] ? money(s[key]) : "") + "</td>").join("") +
+              "<td><b>" + money(totals[key]) + "</b></td></tr>",
+          )
+          .join("");
+        const footerCells = semesters.map((s) => "<td>" + money(s.total) + "</td>").join("");
+
+        byId("semester-table").innerHTML =
+          '<thead><tr><th style="text-align:left">Item</th>' + headerCells + "<th>Total</th></tr></thead>" +
+          "<tbody>" + bodyRows + "</tbody>" +
+          "<tfoot><tr><th>Semester total (estimated)</th>" + footerCells +
+          '<td style="color:var(--brick)">' + money(result.grandTotal) + "</td></tr></tfoot>";
+      }
+
+      /* --- Disclaimer 1: finishing early -------------------------------
+         Finishing a semester early only saves that semester's other fees,
+         because the rest of the tuition is still owed. */
+      function drawFinishEarly(result) {
+        const owed =
+          "You must pay the full program's tuition" +
+          (result.specialFeeTotal ? " (and special program fees)" : "") +
+          ", even if you finish early.<br>The remaining balance is charged in your last semester. Payable before graduation.";
+
+        if (result.count <= 1) {
+          byId("finish-early-text").innerHTML = '<p style="margin:0">' + owed + "</p>";
+          return;
+        }
+
+        const lastSemester = result.semesters[result.count - 1].semester;
+        const renewalWouldApply =
+          result.count <= result.plan.semesters &&
+          (lastSemester.renewalFee || lastSemester.academicYear >= 2027);
+        const savedFallWinter = sumValues(
+          semesterFees("Fall", state.residency, renewalWouldApply, lastSemester.academicYear),
+        );
+        const savedSpring = sumValues(
+          semesterFees("Spring", state.residency, renewalWouldApply, lastSemester.academicYear),
+        );
+
+        byId("finish-early-text").innerHTML =
+          '<p style="margin:0 0 10px">' + owed +
+          "<br>Finishing early only saves you the cost of the other fees:</p>" +
+          '<table class="sumt"><tbody>' +
+          "<tr><td>Saved per Fall/Winter term (estimated)</td><td>" + money(savedFallWinter) + "</td></tr>" +
+          "<tr><td>Saved per Spring term (estimated)</td><td>" + money(savedSpring) + "</td></tr>" +
+          "</tbody></table>";
+      }
+
+      /* --- Disclaimer 2: finishing late ---------------------------------
+         Each extra semester costs the continuance fee plus the usual
+         semester fees (no campus renewal fee). */
+      function drawFinishLate(result) {
+        const extraYear = semestersFromStart(result.count + 1)[result.count].academicYear;
+        const extraFallWinter = {
+          continuance: result.continuanceFee,
+          ...semesterFees("Fall", state.residency, false, extraYear),
+        };
+        const extraSpring = {
+          continuance: result.continuanceFee,
+          ...semesterFees("Spring", state.residency, false, extraYear),
+        };
+
+        byId("extra-term-summary").innerHTML =
+          "<tbody>" +
+          "<tr><td>Each extra Fall/Winter term (estimated)</td><td>" + money(sumValues(extraFallWinter)) + "</td></tr>" +
+          "<tr><td>Each extra Spring term (estimated)</td><td>" + money(sumValues(extraSpring)) + "</td></tr>" +
+          "</tbody>";
+
+        byId("finish-late-text").innerHTML =
+          "After " + result.plan.semesters + " semesters" +
+          (state.level === "P" ? " (4 years)" : "") +
+          ", your program's tuition" +
+          (result.specialFeeTotal ? " and special program fee are" : " is") +
+          " paid off in full.<br>However, every extra semester incurs a continuance fee of " +
+          money(result.continuanceFee) +
+          ", plus all school fees, until you are eligible to graduate.";
+
+        const keys = ["continuance", ...OTHER_FEE_KEYS].filter((key) => extraFallWinter[key] || extraSpring[key]);
+        const rows = keys
+          .map(
+            (key) =>
+              "<tr><td>" + FEE_LINES[key].label + "</td>" +
+              '<td class="amt">' + (extraFallWinter[key] ? money(extraFallWinter[key]) : "") + "</td>" +
+              '<td class="amt">' + (extraSpring[key] ? money(extraSpring[key]) : "") + "</td>" +
+              sourceCell(key) +
+              "</tr>",
+          )
+          .join("");
+        byId("extra-term-table").innerHTML =
+          "<thead><tr><th>Extra term</th><th>Fall/Winter</th><th>Spring</th><th>Source</th></tr></thead>" +
+          "<tbody>" + rows + "</tbody>" +
+          '<tfoot><tr><td>Per term</td><td class="amt">' + money(sumValues(extraFallWinter)) + "</td>" +
+          '<td class="amt">' + money(sumValues(extraSpring)) + "</td><td></td></tr></tfoot>";
+      }
+
+      /* ==================================================================
+         7. BUTTONS & INPUTS
+         ================================================================== */
+
+      /* Next buttons. Each one unlocks a step number and scrolls to it.
+         canContinue: the answer needed before the button can be pressed. */
+      const NEXT_BUTTONS = [
+        { id: "next-level", unlocks: 2, scrollTo: "step-program", canContinue: () => !!state.level },
+        { id: "next-program", unlocks: 3, scrollTo: "step-start", canContinue: () => state.programIndex !== null },
+        { id: "next-start", unlocks: 4, scrollTo: "step-residency", canContinue: () => state.startIndex !== null },
+        { id: "next-residency", unlocks: 5, scrollTo: "step-health", canContinue: () => state.residency !== null },
+        { id: "next-health", unlocks: 6, scrollTo: "step-dental", canContinue: () => !!state.health },
+        {
+          id: "next-dental",
+          unlocks: 7,
+          scrollTo: "step-first-semester",
+          canContinue: () => !!state.health && !!state.dental,
+        },
+      ];
+
+      /* The step number each section needs before it is shown */
+      const SECTION_STEPS = {
+        "step-program": 2,
+        "step-start": 3,
+        "step-residency": 4,
+        "step-health": 5,
+        "step-dental": 6,
+        "step-first-semester": 7,
+        "step-full-program": 7,
+        "step-finish-early": 7,
+        "step-finish-late": 7,
+        "step-fees-change": 7,
+      };
+
+      /* Hides sections the user hasn't unlocked yet, and only shows the Next
+         button of the step the user is on. */
+      function hideLockedSteps() {
+        for (const [id, needed] of Object.entries(SECTION_STEPS)) {
+          if (state.step < needed) byId(id).hidden = true;
+        }
+        for (const next of NEXT_BUTTONS) {
+          const button = byId(next.id);
+          button.disabled = !next.canContinue();
+          button.parentNode.hidden = state.step >= next.unlocks;
+        }
+      }
+
+      /* Smooth scrolling, unless the user prefers reduced motion */
+      const scrollBehavior = () =>
+        window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+
+      function scrollToSection(id) {
+        requestAnimationFrame(() => {
+          const section = byId(id);
+          if (section && !section.hidden) section.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+        });
+      }
+
+      for (const next of NEXT_BUTTONS) {
+        byId(next.id).addEventListener("click", () => {
+          if (!next.canContinue()) return;
+          change(() => {
+            state.step = Math.max(state.step, next.unlocks);
+          });
+          scrollToSection(next.scrollTo);
+        });
+      }
+
+      /* Step 1: level. Changing it clears the program and hides later steps. */
+      document.querySelectorAll("#level-buttons button").forEach((button) =>
+        button.addEventListener("click", () => {
+          if (state.level === button.dataset.value) return;
+          change(() => {
+            state.level = button.dataset.value;
+            state.programIndex = null;
+            state.step = Math.min(state.step, 2);
+          });
+        }),
+      );
+
+      /* Step 2: program. A new program resets route, study load and length. */
+      byId("program-select").addEventListener("change", (event) =>
+        change(() => {
+          state.programIndex = Number(event.target.value);
+          const program = currentProgram();
+          if (!program.routes[state.route]) state.route = program.routes.course ? "course" : "thesis";
+          state.partTime = false;
+          state.semesters = currentRoute(program).typicalSemesters;
+        }),
+      );
+
+      document.querySelectorAll("#route-buttons button").forEach((button) =>
+        button.addEventListener("click", () =>
+          change(() => {
+            state.route = button.dataset.value;
+            state.partTime = false;
+            state.semesters = currentRoute(currentProgram()).typicalSemesters;
+          }),
+        ),
+      );
+
+      /* Part-time students are costed over their plan's full length (e.g. 9 semesters
+         for Plan B). Plan B health insurance is full-time only, so switch to Plan A. */
+      document.querySelectorAll("#load-buttons button").forEach((button) =>
+        button.addEventListener("click", () => {
+          if (button.disabled) return;
+          const partTime = button.dataset.value === "part-time";
+          if (partTime === state.partTime) return;
+          change(() => {
+            state.partTime = partTime;
+            const route = currentRoute(currentProgram());
+            state.semesters = partTime ? PLANS[planNameFor(route)].semesters : route.typicalSemesters;
+            if (partTime && state.health === "planB") state.health = "planA";
+          });
+        }),
+      );
+
+      /* Step 3: start semester */
+      byId("start-select").addEventListener("change", (event) =>
+        change(() => {
+          state.startIndex = Number(event.target.value);
+        }),
+      );
+
+      /* Step 4: residency comes from two answers (Canadian or international,
+         then NL resident yes/no). Switching between Canadian and international
+         clears the health choice, because the options are different. */
+      function residencyFromAnswers() {
+        if (state.citizenship === "international") return INTERNATIONAL;
+        if (state.citizenship === "canadian" && state.nlResident) {
+          return state.nlResident === "yes" ? NL_RESIDENT : CANADIAN;
+        }
+        return null;
+      }
+
+      function changeResidency(makeChange) {
+        change(() => {
+          const before = state.residency;
+          makeChange();
+          const after = residencyFromAnswers();
+          const switchedGroup =
+            before !== null && after !== null && (before === INTERNATIONAL) !== (after === INTERNATIONAL);
+          if (switchedGroup) state.health = null;
+          state.residency = after;
+        });
+      }
+
+      document.querySelectorAll("input[name=citizenship]").forEach((input) =>
+        input.addEventListener("change", () =>
+          changeResidency(() => {
+            state.citizenship = input.value;
+          }),
+        ),
+      );
+      document.querySelectorAll("input[name=nl-resident]").forEach((input) =>
+        input.addEventListener("change", () =>
+          changeResidency(() => {
+            state.nlResident = input.value;
+          }),
+        ),
+      );
+
+      /* Steps 5 and 6: insurance (the radio buttons are redrawn, so listen on the container) */
+      byId("health-options").addEventListener("change", (event) => {
+        if (event.target.name !== "health") return;
+        change(() => {
+          state.health = event.target.value;
+        });
+      });
+      byId("dental-options").addEventListener("change", (event) => {
+        if (event.target.name !== "dental") return;
+        change(() => {
+          state.dental = event.target.value;
+        });
+      });
+
+      /* Toolbar: Start Over and Undo */
+      byId("start-over").addEventListener("click", () => {
+        change(() => {
+          state = copyOf(EMPTY_STATE);
+        });
+        window.scrollTo({ top: 0, behavior: scrollBehavior() });
+      });
+
+      /* Undo restores the previous state. If that closes sections, scroll up to
+         the last section still open so the user isn't left looking at empty space. */
+      byId("undo").addEventListener("click", () => {
+        if (!undoHistory.length) return;
+        const openSections = () => [...document.querySelectorAll("section.step")].filter((s) => !s.hidden);
+        const openBefore = openSections().length;
+
+        state = undoHistory.pop();
+        render();
+
+        const openAfter = openSections();
+        if (openAfter.length < openBefore && openAfter.length) {
+          setTimeout(() => {
+            const lastOpen = openAfter[openAfter.length - 1];
+            const top = window.scrollY + lastOpen.getBoundingClientRect().top - 72; // 72px clears the toolbar
+            window.scrollTo({ top: Math.max(0, top), behavior: scrollBehavior() });
+          }, 30);
+        }
+      });
+
+      /* Copies the semester-by-semester table as tab-separated text for Excel or Google Sheets */
+      byId("copy-button").addEventListener("click", () => {
+        const rows = [...byId("semester-table").rows]
+          .map((row) => [...row.cells].map((cell) => cell.innerText.replace(/\s+/g, " ").trim()).join("\t"))
+          .join("\n");
+        const text = currentProgram().name + "\n" + rows + "\n\nUnofficial estimate from Memorial's published fees.";
+        navigator.clipboard.writeText(text).then(
+          () => {
+            byId("copy-status").textContent = "Copied. Paste it into Excel or Google Sheets.";
+          },
+          () => {
+            byId("copy-status").textContent = "Copy was blocked here. Select the table and copy it instead.";
+          },
+        );
+      });
+
+      render();
+
+      /* ==================================================================
+         8. LIGHT / DARK MODE
+         Follows the device setting until the user presses the toggle; the
+         choice is then remembered in this browser.
+         ================================================================== */
+      const MOON_ICON =
+        '<path d="M13.5 9.5A5.5 5.5 0 0 1 6.5 2.5a5.5 5.5 0 1 0 7 7z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>';
+      const SUN_ICON =
+        '<circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>';
+      const THEME_STORAGE_KEY = "gradcalc-theme";
+      const root = document.documentElement;
+
+      function currentTheme() {
+        if (root.dataset.theme) return root.dataset.theme;
+        const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        return prefersDark ? "dark" : "light";
+      }
+
+      /* The button shows the mode you'd switch TO */
+      function drawThemeButton() {
+        const dark = currentTheme() === "dark";
+        byId("theme-icon").innerHTML = dark ? SUN_ICON : MOON_ICON;
+        byId("theme-label").textContent = dark ? "Light" : "Dark";
+      }
+
+      try {
+        const saved = localStorage.getItem(THEME_STORAGE_KEY);
+        if (saved === "dark" || saved === "light") root.dataset.theme = saved;
+      } catch (error) {
+        // Storage can be blocked (e.g. private browsing); the device setting is used instead.
+      }
+      drawThemeButton();
+
+      byId("theme-toggle").addEventListener("click", () => {
+        const newTheme = currentTheme() === "dark" ? "light" : "dark";
+        root.dataset.theme = newTheme;
+        try {
+          localStorage.setItem(THEME_STORAGE_KEY, newTheme);
+        } catch (error) {
+          // Not saved; the choice still applies until the page is closed.
+        }
+        drawThemeButton();
+      });
+
+      try {
+        window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawThemeButton);
+      } catch (error) {
+        // Older browsers: the icon just won't update if the device theme changes.
+      }
+    </script>
+  </body>
+</html>
