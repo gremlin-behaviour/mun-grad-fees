@@ -1,6 +1,7 @@
 # mun-grad-fees
 
 An unofficial calculator for the full program cost of graduate degrees at Memorial University. 
+
 [Program Calculator](https://gremlin-behaviour.github.io/mun-grad-fees/)
 
 _This project is neither affiliated with nor endorsed by Memorial University._
